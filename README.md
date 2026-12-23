@@ -8,7 +8,7 @@ on:
   pull_request:
     # ready_for_review matters: a draft gets a dry run, and the real run
     # happens when the pull request is marked ready
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   push:
     branches: [main]
 
@@ -50,6 +50,19 @@ token names the workflow file the job runs and its commit, so Trueline can
 tell this workflow, at a version it has released, from any other workflow.
 It also names the repository, the commit under test and the pipeline run,
 and a result is accepted once per run.
+
+## Two repository settings
+
+Both are set in Trueline, on the repository.
+
+- **Strict evidence.** The runner sends each check's result and a hash of
+  its output, and no assertion text. A failed check then shows no detail.
+- **Held-back fail limit.** After that many pull request runs have a
+  held-back check of the same requirement that did not pass (a crash or a
+  missing interface counts like a failure, and so does a run still under
+  way), held-back checks stop for the
+  pull request and its runs cannot pass until a reviewer releases it in
+  Trueline.
 
 ## Limits for now
 

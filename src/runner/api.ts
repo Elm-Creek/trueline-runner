@@ -5,6 +5,10 @@ export interface StartedRun {
     id: string;
     kind: 'dry' | 'gated' | 'baseline';
     note: string | null;
+    /** Send results and hashes only, no assertion text. */
+    strict?: boolean;
+    /** Held-back checks are withheld until a reviewer releases the pull request. */
+    held_back_paused?: boolean;
     work_item: { number: number; name: string; requirements: string[] } | null;
   };
   checks: RunnerCheck[];
@@ -13,6 +17,8 @@ export interface StartedRun {
 export interface RunOutcome {
   kind: 'dry' | 'gated' | 'baseline';
   overall: 'pass' | 'fail' | null;
+  /** Whether Trueline posted its check on the commit. */
+  check?: 'posted' | 'not-installed' | 'failed' | 'off';
   verdicts: Array<{
     requirement: string;
     verdict: string;

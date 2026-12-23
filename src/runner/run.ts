@@ -34,6 +34,12 @@ export async function runOnce(input: RunnerInput) {
     log(`No usable work item (${started.run.note ?? 'none named'})`);
   }
 
+  if (started.run.held_back_paused) {
+    log(
+      'This pull request reached the limit of held-back fails. Held-back checks do not run, and the run cannot pass, until a reviewer releases it in Trueline.',
+    );
+  }
+
   const results: RunnerResult[] = [...unrunnable];
 
   for (const group of groups) {
@@ -53,7 +59,11 @@ export async function runOnce(input: RunnerInput) {
     }
   }
 
-  const outcome = await api.report(started.run.id, results);
+  const outcome = await api.report(
+    started.run.id,
+    // strict evidence: nothing the code under test wrote leaves the pipeline
+    started.run.strict ? results.map(withoutMessage) : results,
+  );
 
   for (const line of summary(outcome)) {
     log(line);
@@ -62,6 +72,10 @@ export async function runOnce(input: RunnerInput) {
   // Only a pass is a success. A dry run has no overall result, and a green
   // job for one could be mistaken for a pull request that passed.
   return { outcome, exitCode: outcome.overall === 'pass' ? 0 : 1 };
+}
+
+export function withoutMessage(result: RunnerResult): RunnerResult {
+  return { ...result, message: null };
 }
 
 export function summary(outcome: RunOutcome) {
@@ -85,6 +99,16 @@ export function summary(outcome: RunOutcome) {
       ? 'Dry run: visible checks only. A dry run never counts as a pass, so this job does not succeed.'
       : `Overall: ${outcome.overall}`,
   );
+
+  if (outcome.check === 'not-installed') {
+    lines.push(
+      'The Trueline GitHub App is not installed on this repository, so no Trueline check was posted on the commit.',
+    );
+  } else if (outcome.check === 'failed') {
+    lines.push(
+      'Trueline recorded this run but could not post its check on the commit. Run the job again to post it.',
+    );
+  }
 
   return lines;
 }
