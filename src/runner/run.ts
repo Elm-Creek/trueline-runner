@@ -71,7 +71,13 @@ export async function runOnce(input: RunnerInput) {
 
   // Only a pass is a success. A dry run has no overall result, and a green
   // job for one could be mistaken for a pull request that passed.
-  return { outcome, exitCode: outcome.overall === 'pass' ? 0 : 1 };
+  //
+  // Nor is a pass whose check could not be posted: the pull request would
+  // wait on it with nothing red to show why. Running the job again posts it.
+  return {
+    outcome,
+    exitCode: outcome.overall === 'pass' && outcome.check !== 'failed' ? 0 : 1,
+  };
 }
 
 export function withoutMessage(result: RunnerResult): RunnerResult {
@@ -103,6 +109,14 @@ export function summary(outcome: RunOutcome) {
   if (outcome.check === 'not-installed') {
     lines.push(
       'The Trueline GitHub App is not installed on this repository, so no Trueline check was posted on the commit.',
+    );
+  } else if (outcome.check === 'unverified') {
+    lines.push(
+      "No Trueline check was posted on the commit: Trueline has not yet seen a run on this repository's default branch that names this repository id, or another Trueline account already speaks for the repository.",
+    );
+  } else if (outcome.check === 'superseded') {
+    lines.push(
+      'No Trueline check was posted on the commit: a newer pipeline run of this pull request exists.',
     );
   } else if (outcome.check === 'failed') {
     lines.push(

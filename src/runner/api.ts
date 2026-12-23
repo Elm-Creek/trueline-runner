@@ -18,7 +18,13 @@ export interface RunOutcome {
   kind: 'dry' | 'gated' | 'baseline';
   overall: 'pass' | 'fail' | null;
   /** Whether Trueline posted its check on the commit. */
-  check?: 'posted' | 'not-installed' | 'failed' | 'off';
+  check?:
+    | 'posted'
+    | 'not-installed'
+    | 'unverified'
+    | 'superseded'
+    | 'failed'
+    | 'off';
   verdicts: Array<{
     requirement: string;
     verdict: string;
