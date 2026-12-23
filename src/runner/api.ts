@@ -32,9 +32,9 @@ export interface RunOutcome {
     regressed: boolean;
   }>;
   failures: Array<{
-    check_id: string;
     requirement: string;
-    result: string;
+    /** Not given for held-back checks. */
+    result: string | null;
     held_back: boolean;
     message: string | null;
   }>;

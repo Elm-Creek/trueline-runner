@@ -95,7 +95,7 @@ export function summary(outcome: RunOutcome) {
   for (const failure of outcome.failures) {
     lines.push(
       failure.held_back
-        ? `${failure.requirement}: a held-back check ${failure.result === 'failed' ? 'failed' : 'could not run'}`
+        ? `${failure.requirement}: a held-back check did not pass`
         : `${failure.requirement}: ${failure.result}${failure.message ? `\n${failure.message}` : ''}`,
     );
   }
