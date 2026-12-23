@@ -1,0 +1,9 @@
+{
+  "name": "trueline-runner-tools",
+  "private": true,
+  "description": "The test tools the runner uses on the pipeline machine.",
+  "dependencies": {
+    "fast-check": "4.11.1",
+    "vitest": "3.2.7"
+  }
+}

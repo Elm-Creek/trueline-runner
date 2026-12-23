@@ -1,0 +1,82 @@
+# The Trueline runner. A customer calls it from their pipeline:
+#
+#   jobs:
+#     trueline:
+#       permissions: { contents: read, id-token: write }
+#       uses: Elm-Creek/trueline-runner/.github/workflows/verify.yml@main
+#       with: { repository-id: <id shown in Trueline> }
+#
+# Trueline accepts results only from this file at a released commit, so a
+# customer's own workflow cannot report results.
+name: Trueline verify
+
+on:
+  workflow_call:
+    inputs:
+      repository-id:
+        required: true
+        type: string
+      trueline-url:
+        required: false
+        type: string
+        default: https://truelinespec.com
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Which commit of the runner is this job running? GitHub's identity
+      # token says, and it is the same value Trueline checks.
+      - name: Runner version
+        id: runner
+        run: |
+          curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=trueline-runner" |
+          python3 -c '
+          import base64, json, sys
+          payload = json.load(sys.stdin)["value"].split(".")[1]
+          claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+          print("sha=" + claims["job_workflow_sha"])
+          print("repository=" + claims["job_workflow_ref"].split("/.github/")[0])
+          ' >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.runner.outputs.repository }}
+          ref: ${{ steps.runner.outputs.sha }}
+          path: trueline-runner
+          persist-credentials: false
+
+      # the code under test: data only, nothing from it runs on this machine
+      - uses: actions/checkout@v4
+        with:
+          path: subject
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Runner tools
+        working-directory: trueline-runner
+        run: |
+          pip install --quiet --target "$RUNNER_TEMP/python" -r tools/requirements.txt
+          npm ci --prefix tools/node --no-audit --no-fund
+          cp -r bridge/node/trueline tools/node/node_modules/trueline
+          docker build --quiet -t trueline-sandbox-python -f sandbox/python/Dockerfile .
+          docker build --quiet -t trueline-sandbox-typescript -f sandbox/typescript/Dockerfile .
+
+      - name: Verify
+        working-directory: trueline-runner
+        env:
+          TRUELINE_URL: ${{ inputs.trueline-url }}
+          TRUELINE_REPOSITORY_ID: ${{ inputs.repository-id }}
+          TRUELINE_WORKSPACE: ${{ github.workspace }}/subject
+          TRUELINE_TOOLS_PYTHON: ${{ runner.temp }}/python
+          TRUELINE_TOOLS_NODE_MODULES: ${{ github.workspace }}/trueline-runner/tools/node/node_modules
+        run: node src/runner/main.ts
