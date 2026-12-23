@@ -1,6 +1,6 @@
 import type { RunOutcome, RunnerApi } from './api.ts';
 import { type HostTools, runGroup } from './container.ts';
-import { type RunnerResult, groupChecks } from './plan.ts';
+import { type RunnerResult, groupChecks, groupFailure } from './plan.ts';
 
 export interface RunnerInput {
   api: RunnerApi;
@@ -13,8 +13,8 @@ export interface RunnerInput {
 }
 
 /**
- * One run, start to finish. Returns the process exit code: 1 only when a
- * gated or baseline run fails overall. A dry run never fails the pipeline.
+ * One run, start to finish. Returns the process exit code: 0 only when a
+ * gated or baseline run passes overall.
  */
 export async function runOnce(input: RunnerInput) {
   const { api, log } = input;
@@ -37,7 +37,20 @@ export async function runOnce(input: RunnerInput) {
   const results: RunnerResult[] = [...unrunnable];
 
   for (const group of groups) {
-    results.push(...(await runGroup(group, input.workspace, input.tools, log)));
+    try {
+      results.push(
+        ...(await runGroup(group, input.workspace, input.tools, log)),
+      );
+    } catch (error) {
+      // one group that could not run must not lose the results of the others
+      log(
+        `Could not run the checks in ${group.path || '.'}: ${error instanceof Error ? error.message : error}`,
+      );
+
+      results.push(
+        ...groupFailure(group, 'error', 'The runner could not run this check'),
+      );
+    }
   }
 
   const outcome = await api.report(started.run.id, results);
@@ -46,7 +59,9 @@ export async function runOnce(input: RunnerInput) {
     log(line);
   }
 
-  return { outcome, exitCode: outcome.overall === 'fail' ? 1 : 0 };
+  // Only a pass is a success. A dry run has no overall result, and a green
+  // job for one could be mistaken for a pull request that passed.
+  return { outcome, exitCode: outcome.overall === 'pass' ? 0 : 1 };
 }
 
 export function summary(outcome: RunOutcome) {
@@ -67,7 +82,7 @@ export function summary(outcome: RunOutcome) {
 
   lines.push(
     outcome.kind === 'dry'
-      ? 'Dry run: visible checks only, no overall result.'
+      ? 'Dry run: visible checks only. A dry run never counts as a pass, so this job does not succeed.'
       : `Overall: ${outcome.overall}`,
   );
 

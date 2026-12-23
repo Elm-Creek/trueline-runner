@@ -4,6 +4,7 @@ import {
   type RunnerCheck,
   type RunnerResult,
   checkEnvironment,
+  groupFailure,
   toResult,
 } from './plan.ts';
 
@@ -49,13 +50,7 @@ export async function runGroup(
   const source = join(workspace, group.path);
 
   if (!existsSync(source)) {
-    return group.checks.map((check) => ({
-      check_id: check.check_id,
-      result: 'not_found',
-      message: check.held_back ? null : `No directory ${group.path}`,
-      duration_ms: 0,
-      log_hash: '',
-    }));
+    return groupFailure(group, 'not_found', `No directory ${group.path}`);
   }
 
   const container = (
@@ -81,7 +76,7 @@ export async function runGroup(
 
   try {
     // a copy, so the code cannot change the checkout on the machine
-    await docker(['cp', `${source}/.`, `${container}:${SUBJECT}`]);
+    await copyInto(source, container);
 
     const install = await docker(
       [
@@ -104,13 +99,11 @@ export async function runGroup(
     await docker(['network', 'disconnect', 'bridge', container]);
 
     if (!install) {
-      return group.checks.map((check) => ({
-        check_id: check.check_id,
-        result: 'error',
-        message: check.held_back ? null : 'Dependencies could not be installed',
-        duration_ms: 0,
-        log_hash: '',
-      }));
+      return groupFailure(
+        group,
+        'error',
+        'Dependencies could not be installed',
+      );
     }
 
     const results: RunnerResult[] = [];
@@ -200,6 +193,9 @@ async function runCheck(
         cwd: directory,
         env: environment,
         stdio: ['ignore', 'pipe', 'pipe'],
+        // its own process group, so a timeout stops the test program and
+        // its bridge too, not only the shell
+        detached: true,
       });
 
       let output = '';
@@ -207,7 +203,13 @@ async function runCheck(
       child.stdout.on('data', (chunk) => (output += chunk));
       child.stderr.on('data', (chunk) => (output += chunk));
 
-      const timer = setTimeout(() => child.kill('SIGKILL'), CHECK_TIMEOUT_MS);
+      const timer = setTimeout(() => {
+        try {
+          process.kill(-child.pid!, 'SIGKILL');
+        } catch {
+          child.kill('SIGKILL');
+        }
+      }, CHECK_TIMEOUT_MS);
 
       child.on('close', (code) => {
         clearTimeout(timer);
@@ -217,6 +219,60 @@ async function runCheck(
   );
 
   return toResult(check, language, code, output, performance.now() - started);
+}
+
+/**
+ * Copy a directory into the container as the container's own user, so the
+ * code can install into and write to its own directory. Links are copied as
+ * links, never followed.
+ */
+function copyInto(source: string, container: string) {
+  return new Promise<void>((resolve, reject) => {
+    const pack = spawn('tar', ['-c', '-C', source, '--exclude=./.git', '.'], {
+      env: { ...process.env, COPYFILE_DISABLE: '1' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+
+    const unpack = spawn(
+      'docker',
+      [
+        'exec',
+        '--interactive',
+        container,
+        'tar',
+        '-x',
+        '-C',
+        SUBJECT,
+        '--no-same-owner',
+      ],
+      { stdio: ['pipe', 'ignore', 'pipe'] },
+    );
+
+    let errors = '';
+
+    unpack.stderr.on('data', (chunk) => (errors += chunk));
+    pack.stdout.pipe(unpack.stdin);
+    unpack.stdin.on('error', () => undefined);
+
+    const timer = setTimeout(() => {
+      pack.kill('SIGKILL');
+      unpack.kill('SIGKILL');
+    }, 120_000);
+
+    let packed: number | null = null;
+
+    pack.on('close', (code) => (packed = code ?? 1));
+
+    unpack.on('close', (code) => {
+      clearTimeout(timer);
+
+      if (code === 0 && packed === 0) {
+        resolve();
+      } else {
+        reject(new Error(`Could not copy the code: ${errors.slice(-500)}`));
+      }
+    });
+  });
 }
 
 function docker(args: string[], timeout = 120_000) {

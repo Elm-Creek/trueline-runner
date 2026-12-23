@@ -30,6 +30,7 @@ export interface RunnerResult {
 export interface CheckGroup {
   language: Language;
   path: string;
+  heldBack: boolean;
   checks: RunnerCheck[];
 }
 
@@ -37,7 +38,9 @@ const NOT_FOUND_MARKER = 'TRUELINE_SUBJECT_NOT_FOUND';
 const MAX_MESSAGE = 1500;
 
 /**
- * One container per language and directory. A check that cannot run at all
+ * One container per language and directory, and a separate one for the
+ * held-back checks: the code under test must not be able to carry what it
+ * saw of them into a visible check's message. A check that cannot run at all
  * (no code, an unknown language, an unsafe path) is returned as a result.
  */
 export function groupChecks(checks: RunnerCheck[]) {
@@ -67,8 +70,14 @@ export function groupChecks(checks: RunnerCheck[]) {
       continue;
     }
 
-    const key = `${language}\n${check.path}`;
-    const group = groups.get(key) ?? { language, path: check.path, checks: [] };
+    const key = `${language}\n${check.path}\n${check.held_back}`;
+
+    const group = groups.get(key) ?? {
+      language,
+      path: check.path,
+      heldBack: check.held_back,
+      checks: [],
+    };
 
     group.checks.push(check);
     groups.set(key, group);
@@ -148,6 +157,21 @@ export function assertionMessage(language: Language, output: string) {
     : message;
 }
 
+/** The result of every check of a group when the group could not run. */
+export function groupFailure(
+  group: CheckGroup,
+  result: 'error' | 'not_found',
+  message: string,
+): RunnerResult[] {
+  return group.checks.map((check) => ({
+    check_id: check.check_id,
+    result,
+    message: check.held_back ? null : message,
+    duration_ms: 0,
+    log_hash: hash(''),
+  }));
+}
+
 /**
  * The environment for the test program on the pipeline machine: nothing of
  * the pipeline's own, so no token or secret is within reach of a check.
@@ -168,6 +192,6 @@ export function checkEnvironment(
   };
 }
 
-function hash(text: string) {
+export function hash(text: string) {
   return createHash('sha256').update(text).digest('hex');
 }

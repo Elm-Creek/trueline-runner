@@ -1,8 +1,28 @@
 # The Trueline runner. A customer calls it from their pipeline:
 #
+#   on:
+#     pull_request:
+#       types: [opened, synchronize, reopened, ready_for_review]
+#     push:
+#       branches: [main]
 #   jobs:
 #     trueline:
 #       permissions: { contents: read, id-token: write }
+#       uses: Elm-Creek/trueline-runner/.github/workflows/verify.yml@main
+#       with: { repository-id: <id shown in Trueline> }
+#
+# Trueline accepts results only from this file at a released commit, so a
+# customer's own workflow cannot report results.
+name: Trueline verify
+
+on:
+  workflow_call:
+    inputs:
+      repository-id:
+        required: true
+        type: string
+
+permissions: { contents: read, id-token: write }
 #       uses: Elm-Creek/trueline-runner/.github/workflows/verify.yml@main
 #       with: { repository-id: <id shown in Trueline> }
 #
@@ -74,7 +94,9 @@ jobs:
       - name: Verify
         working-directory: trueline-runner
         env:
-          TRUELINE_URL: ${{ inputs.trueline-url }}
+          # Fixed here on purpose. Whoever chooses this address chooses the
+          # checks that run and the result, so it is never an input.
+          TRUELINE_URL: https://truelinespec.com
           TRUELINE_REPOSITORY_ID: ${{ inputs.repository-id }}
           TRUELINE_WORKSPACE: ${{ github.workspace }}/subject
           TRUELINE_TOOLS_PYTHON: ${{ runner.temp }}/python
