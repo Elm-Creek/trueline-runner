@@ -7,41 +7,7 @@
 #       branches: [main]
 #   jobs:
 #     trueline:
-#       permissions: { contents: read, id-token: write }
-#       uses: Elm-Creek/trueline-runner/.github/workflows/verify.yml@main
-#       with: { repository-id: <id shown in Trueline> }
-#
-# Trueline accepts results only from this file at a released commit, so a
-# customer's own workflow cannot report results.
-name: Trueline verify
-
-on:
-  workflow_call:
-    inputs:
-      repository-id:
-        required: true
-        type: string
-
-permissions: { contents: read, id-token: write }
-#       uses: Elm-Creek/trueline-runner/.github/workflows/verify.yml@main
-#       with: { repository-id: <id shown in Trueline> }
-#
-# Trueline accepts results only from this file at a released commit, so a
-# customer's own workflow cannot report results.
-name: Trueline verify
-
-on:
-  workflow_call:
-    inputs:
-      repository-id:
-        required: true
-        type: string
-      trueline-url:
-        required: false
-        type: string
-        default: https://truelinespec.com
-
-permissions:
+#       permissions:
   contents: read
   id-token: write
 
