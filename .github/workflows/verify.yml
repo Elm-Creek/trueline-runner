@@ -21,6 +21,12 @@ on:
       repository-id:
         required: true
         type: string
+    secrets:
+      # Only for specs whose rubric mode is "your model key": the key the
+      # verification model is called with. It is used in the step that reads
+      # the code, and is never given to the code under test.
+      anthropic-api-key:
+        required: false
 
 permissions:
   contents: read
@@ -66,6 +72,7 @@ jobs:
       - name: Runner tools
         working-directory: trueline-runner
         run: |
+          npm ci --no-audit --no-fund --ignore-scripts
           pip install --quiet --target "$RUNNER_TEMP/python" -r tools/requirements.txt
           npm ci --prefix tools/node --no-audit --no-fund
           cp -r bridge/node/trueline tools/node/node_modules/trueline
@@ -81,5 +88,6 @@ jobs:
           TRUELINE_REPOSITORY_ID: ${{ inputs.repository-id }}
           TRUELINE_WORKSPACE: ${{ github.workspace }}/subject
           TRUELINE_TOOLS_PYTHON: ${{ runner.temp }}/python
+          ANTHROPIC_API_KEY: ${{ secrets.anthropic-api-key }}
           TRUELINE_TOOLS_NODE_MODULES: ${{ github.workspace }}/trueline-runner/tools/node/node_modules
         run: node src/runner/main.ts

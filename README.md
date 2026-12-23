@@ -76,3 +76,40 @@ Both are set in Trueline, on the repository.
 
 This repository is generated from the Trueline source. Changes made here
 directly are overwritten.
+
+## Rubric checks
+
+Some requirements are judged by a model reading the code instead of by a
+test. Whether that happens is set per spec in Trueline by an account admin,
+and it is off unless they turn it on.
+
+With the mode "Your model key", the model call is made from this job, with
+your key, to your model provider. Pass the key to the workflow:
+
+```yaml
+jobs:
+  trueline:
+    permissions: { contents: read, id-token: write }
+    uses: Elm-Creek/trueline-runner/.github/workflows/verify.yml@main
+    with: { repository-id: <id shown in Trueline> }
+    secrets:
+      anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+What this step does and does not do:
+
+- It reads the files the requirement names (at most 60 files and 400 kB),
+  inside the directory mapped to the spec. If a link or a binary file is among
+  them, the check is not judged and says which: nothing is left out silently.
+- It runs nothing from your repository, and the key is removed from the
+  environment before any container starts.
+- It sends Trueline the verdict, a short reason and the paths and line
+  numbers the model relied on. It sends no code. With strict evidence on,
+  the reason is not sent either.
+- A verdict needs a citation that exists in the files shown. Without one,
+  or when the model is unsure, the result is "ambiguous" and the spec owner
+  is asked.
+
+Code can carry text aimed at the model. The model is told to treat the
+files as data, which lowers that risk and does not remove it; a verdict can
+be appealed or overridden in Trueline by the spec owner.

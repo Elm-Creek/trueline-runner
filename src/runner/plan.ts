@@ -17,14 +17,25 @@ export interface RunnerCheck {
   held_back: boolean;
   test_path: string | null;
   code: string | null;
+  /** Set for a rubric check: a model reads these files; nothing runs. */
+  rubric?: {
+    statement: string;
+    files: string[];
+    model: string;
+    /** What the spec owner said when the model was unsure before. */
+    notes?: string[];
+  } | null;
 }
 
 export interface RunnerResult {
   check_id: string;
-  result: 'passed' | 'failed' | 'error' | 'not_found';
+  /** ambiguous: only from a rubric check, when the model could not decide. */
+  result: 'passed' | 'failed' | 'error' | 'not_found' | 'ambiguous';
   message: string | null;
   duration_ms: number;
   log_hash: string;
+  /** Where a rubric verdict rests: paths and lines, never code. */
+  citations?: Array<{ path: string; start_line: number; end_line: number }>;
 }
 
 export interface CheckGroup {

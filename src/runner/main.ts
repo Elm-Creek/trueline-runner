@@ -1,4 +1,5 @@
 import { createRunnerApi } from './api.ts';
+import { createModelJudge } from './rubric.ts';
 import { runOnce } from './run.ts';
 
 import { appendFileSync, readFileSync } from 'node:fs';
@@ -37,6 +38,11 @@ function pullRequest() {
     : null;
 }
 
+// The customer's model key, for rubric checks. Taken out of the environment
+// so that no program this job starts can inherit it.
+const modelKey = env.ANTHROPIC_API_KEY;
+delete process.env.ANTHROPIC_API_KEY;
+
 const lines: string[] = [];
 
 try {
@@ -49,6 +55,7 @@ try {
       pythonPath: required('TRUELINE_TOOLS_PYTHON'),
       nodeModules: required('TRUELINE_TOOLS_NODE_MODULES'),
     },
+    judge: modelKey ? createModelJudge(modelKey) : null,
     log: (line) => {
       lines.push(line);
       console.info(line);

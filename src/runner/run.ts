@@ -1,6 +1,7 @@
 import type { RunOutcome, RunnerApi } from './api.ts';
 import { type HostTools, runGroup } from './container.ts';
 import { type RunnerResult, groupChecks, groupFailure } from './plan.ts';
+import { type Judge, judgeRubric } from './rubric.ts';
 
 export interface RunnerInput {
   api: RunnerApi;
@@ -9,6 +10,8 @@ export interface RunnerInput {
   workspace: string;
   pullRequest: { number: number; draft: boolean; body: string | null } | null;
   tools: HostTools;
+  /** Judges rubric checks; null when the pipeline has no model key. */
+  judge: Judge | null;
   log: (line: string) => void;
 }
 
@@ -20,7 +23,11 @@ export async function runOnce(input: RunnerInput) {
   const { api, log } = input;
 
   const started = await api.start(input.repositoryId, input.pullRequest);
-  const { groups, unrunnable } = groupChecks(started.checks);
+  const rubrics = started.checks.filter((check) => check.rubric);
+
+  const { groups, unrunnable } = groupChecks(
+    started.checks.filter((check) => !check.rubric),
+  );
 
   log(
     `Trueline ${started.run.kind} run ${started.run.id}: ${started.checks.length} checks`,
@@ -57,6 +64,11 @@ export async function runOnce(input: RunnerInput) {
         ...groupFailure(group, 'error', 'The runner could not run this check'),
       );
     }
+  }
+
+  // read-only: the model is shown files, and nothing from them runs
+  for (const check of rubrics) {
+    results.push(await judgeRubric(check, input.workspace, input.judge));
   }
 
   const outcome = await api.report(
