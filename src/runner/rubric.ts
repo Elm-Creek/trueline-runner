@@ -1,8 +1,8 @@
 import type { RunnerCheck, RunnerResult } from './plan.ts';
 
 import { createHash } from 'node:crypto';
-import { globSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { join, matchesGlob, relative, resolve, sep } from 'node:path';
 
 /**
  * Rubric checks: a model reads the files a requirement names and says
@@ -72,32 +72,33 @@ export function collectFiles(
     return { problem: patterns.length === 0 ? 'none' : 'unsafe' };
   }
 
-  const paths = new Set<string>();
+  // Walked by hand: a glob skips names that start with a dot and follows a
+  // linked directory, and either would be a place to keep code unseen.
+  const paths = walk(root).filter((path) => {
+    const undotted = path
+      .split('/')
+      .map((part) => part.replace(/^\.+(?=.)/, ''))
+      .join('/');
 
-  for (const pattern of patterns) {
-    for (const match of globSync(pattern, {
-      cwd: root,
-      // a checkout's own .git holds no code of the party being judged
-      exclude: (name) => name === '.git',
-    })) {
-      paths.add(match.split(sep).join('/'));
-    }
-  }
+    // a pattern that names a directory means everything below it
+    return patterns.some((pattern) =>
+      [pattern, `${pattern.replace(/\/+$/, '')}/**`].some(
+        (glob) => matchesGlob(path, glob) || matchesGlob(undotted, glob),
+      ),
+    );
+  });
 
   const files: RubricFile[] = [];
   const unreadable: string[] = [];
   let bytes = 0;
 
-  for (const path of [...paths].sort()) {
+  for (const path of paths.sort()) {
     const absolute = join(root, path);
     const stats = lstatSync(absolute);
 
-    if (stats.isDirectory()) {
-      continue;
-    }
-
-    // a link could point at a file outside the repository
-    if (!stats.isFile()) {
+    // A link could point at a file outside the repository. A path that
+    // could break out of its place in the prompt is not shown either.
+    if (!stats.isFile() || UNSAFE_PATH.test(path)) {
       unreadable.push(path);
       continue;
     }
@@ -123,6 +124,38 @@ export function collectFiles(
   }
 
   return files.length > 0 ? { files } : { problem: 'none' };
+}
+
+const UNSAFE_PATH = /[\u0000-\u001f\u007f\u0085\u2028\u2029<>"]/;
+
+/**
+ * Every entry below a directory that is not itself a directory, as paths
+ * with forward slashes. Links are listed and never followed.
+ */
+function walk(root: string) {
+  const found: string[] = [];
+  const pending = [''];
+
+  while (pending.length > 0) {
+    const directory = pending.pop()!;
+
+    for (const entry of readdirSync(join(root, directory), {
+      withFileTypes: true,
+    })) {
+      const path = directory ? `${directory}/${entry.name}` : entry.name;
+
+      if (entry.isDirectory()) {
+        // a checkout's own .git holds no code of the party being judged
+        if (path !== '.git') {
+          pending.push(path);
+        }
+      } else {
+        found.push(path);
+      }
+    }
+  }
+
+  return found;
 }
 
 function isInside(root: string, path: string) {
